@@ -69,6 +69,7 @@ class SocketService {
   private emergencyAlertListeners: ((alert: EmergencyAlert) => void)[] = [];
   private connectionStatusListeners: ((connected: boolean) => void)[] = [];
   private typingListeners: ((data: { userId: string; timestamp: Date }) => void)[] = [];
+  private chatbotResponseListeners: ((data: any) => void)[] = [];
 
   connect() {
     if (this.socket?.connected || this.isConnecting) {
@@ -84,7 +85,12 @@ class SocketService {
     this.isConnecting = true;
 
     try {
-      this.socket = io(import.meta.env.VITE_API_URL || 'http://localhost:3001', {
+      // Use VITE_API_BASE_URL (frontend env) and remove trailing /api if present so socket connects to the server root
+      let base = (import.meta.env.VITE_API_BASE_URL as string) || 'http://localhost:3001/api';
+      // Remove trailing /api if present
+      base = base.replace(/\/+api\/?$/i, '');
+
+      this.socket = io(base || 'http://localhost:3001', {
         auth: {
           token: token
         },
@@ -176,7 +182,7 @@ class SocketService {
       this.notifyTyping(data);
     });
 
-    this.socket.on('user-stopped-typing', (data: { userId: string; timestamp: Date }) => {
+    this.socket.on('user-stopped-typing', (_data: { userId: string; timestamp: Date }) => {
       // Handle typing stopped
     });
 
@@ -188,6 +194,11 @@ class SocketService {
     // Emergency alerts
     this.socket.on('emergency-alert', (alert: EmergencyAlert) => {
       this.handleEmergencyAlert(alert);
+    });
+
+    // Chatbot responses
+    this.socket.on('chatbot-response', (data: any) => {
+      this.notifyChatbotResponse(data);
     });
 
     // User status updates
@@ -409,6 +420,22 @@ class SocketService {
 
   stopTyping() {
     this.socket?.emit('typing-stop');
+  }
+
+  // Chatbot response methods
+  onChatbotResponse(callback: (data: any) => void) {
+    this.chatbotResponseListeners.push(callback);
+  }
+
+  offChatbotResponse(callback: (data: any) => void) {
+    const index = this.chatbotResponseListeners.indexOf(callback);
+    if (index > -1) {
+      this.chatbotResponseListeners.splice(index, 1);
+    }
+  }
+
+  private notifyChatbotResponse(data: any) {
+    this.chatbotResponseListeners.forEach(callback => callback(data));
   }
 
   // Connection management

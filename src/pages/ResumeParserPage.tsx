@@ -3,8 +3,7 @@ import {
   Upload, 
   Users, 
   FileText, 
-  Search, 
-  Filter,
+  Search,
   Download,
   Eye,
   Trash2,
@@ -18,9 +17,10 @@ import {
   Phone,
   ExternalLink
 } from 'lucide-react';
-import { resumeParserService, jobService, type Candidate, type Resume, type Job, type ResumeParserStats } from '../api/client';
+import { resumeParserService, jobService, type Candidate, type Job, type ResumeParserStats } from '../api/client';
 import Card from '../components/Card';
 import Button from '../components/Button';
+import CreateJobModal from '../components/CreateJobModal';
 
 const ResumeParserPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'upload' | 'candidates' | 'jobs' | 'analytics'>('upload');
@@ -31,6 +31,9 @@ const ResumeParserPage: React.FC = () => {
   const [uploadLoading, setUploadLoading] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [showCreateJobModal, setShowCreateJobModal] = useState(false);
+  const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
+  const [showCandidateModal, setShowCandidateModal] = useState(false);
   const [filters, setFilters] = useState({
     status: '',
     search: '',
@@ -39,7 +42,7 @@ const ResumeParserPage: React.FC = () => {
   });
 
   // Pagination
-  const [currentPage, setCCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const limit = 10;
 
@@ -84,6 +87,8 @@ const ResumeParserPage: React.FC = () => {
 
     setUploadLoading(true);
     try {
+      console.log('[resume-parser][client] selectedFile:', selectedFile);
+      
       const result = await resumeParserService.uploadResume(selectedFile);
       console.log('Resume uploaded successfully:', result);
       setSelectedFile(null);
@@ -133,6 +138,62 @@ const ResumeParserPage: React.FC = () => {
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       setSelectedFile(e.target.files[0]);
+    }
+  };
+
+  const handleJobCreated = () => {
+    // Refresh jobs list when a new job is created
+    if (activeTab === 'jobs') {
+      loadData();
+    }
+  };
+
+  const handleViewCandidate = async (candidateId: string) => {
+    try {
+      console.log('Fetching candidate with ID:', candidateId);
+      const candidate = await resumeParserService.getCandidateById(candidateId);
+      console.log('Received candidate data:', candidate);
+      
+      if (!candidate || !candidate.id) {
+        console.error('Invalid candidate data received:', candidate);
+        alert('Error: Invalid candidate data received');
+        return;
+      }
+      
+      setSelectedCandidate(candidate);
+      setShowCandidateModal(true);
+    } catch (error) {
+      console.error('Error fetching candidate details:', error);
+      alert('Error fetching candidate details. Please try again.');
+    }
+  };
+
+  const handleUpdateCandidateStatus = async (candidateId: string, status: string) => {
+    try {
+      await resumeParserService.updateCandidate(candidateId, { status });
+      // Update the candidate in the list
+      setCandidates(prev => prev.map(candidate => 
+        candidate.id === candidateId ? { ...candidate, status } : candidate
+      ));
+      // Update the selected candidate if it's the same one
+      if (selectedCandidate?.id === candidateId) {
+        setSelectedCandidate(prev => prev ? { ...prev, status } : null);
+      }
+      alert(`Candidate ${status.toLowerCase()} successfully!`);
+    } catch (error) {
+      console.error('Error updating candidate status:', error);
+      alert('Failed to update candidate status');
+    }
+  };
+
+  const handleStartInterview = async (candidateId: string) => {
+    try {
+      // For now, we'll just show an alert. In a real app, this would open an interview scheduling modal
+      alert('Interview scheduling feature coming soon! This would open the AI Recruitment Assistant.');
+      // TODO: Integrate with the AI Recruitment Assistant
+      // window.location.href = `/recruitment/interview/${candidateId}`;
+    } catch (error) {
+      console.error('Error starting interview:', error);
     }
   };
 
@@ -218,13 +279,13 @@ const ResumeParserPage: React.FC = () => {
                 <Button
                   onClick={handleFileUpload}
                   disabled={uploadLoading}
-                  className="bg-primary hover:bg-primary-dark"
+                  variant="primary"
                 >
                   {uploadLoading ? 'Uploading...' : 'Upload & Parse'}
                 </Button>
                 <Button
                   onClick={() => setSelectedFile(null)}
-                  variant="outline"
+                  variant="secondary"
                 >
                   Remove
                 </Button>
@@ -274,7 +335,7 @@ const ResumeParserPage: React.FC = () => {
         </div>
       ) : (
         <div className="grid gap-6">
-          {candidates.map((candidate) => (
+          {candidates && candidates.length > 0 ? candidates.map((candidate) => (
             <Card key={candidate.id} className="p-6">
               <div className="flex justify-between items-start">
                 <div className="flex-1">
@@ -359,12 +420,20 @@ const ResumeParserPage: React.FC = () => {
                 </div>
 
                 <div className="flex flex-col space-y-2 ml-4">
-                  <Button size="sm" variant="outline">
+                  <Button 
+                    size="sm" 
+                    variant="secondary"
+                    onClick={() => handleViewCandidate(candidate.id)}
+                  >
                     <Eye className="h-4 w-4 mr-1" />
                     View
                   </Button>
                   {candidate.linkedinUrl && (
-                    <Button size="sm" variant="outline">
+                    <Button 
+                      size="sm" 
+                      variant="secondary"
+                      onClick={() => window.open(candidate.linkedinUrl, '_blank')}
+                    >
                       <ExternalLink className="h-4 w-4 mr-1" />
                       LinkedIn
                     </Button>
@@ -386,7 +455,11 @@ const ResumeParserPage: React.FC = () => {
                 </div>
               </div>
             </Card>
-          ))}
+          )) : (
+            <div className="text-center py-8">
+              <p className="text-gray-500">No candidates found</p>
+            </div>
+          )}
         </div>
       )}
 
@@ -394,9 +467,9 @@ const ResumeParserPage: React.FC = () => {
       {totalPages > 1 && (
         <div className="flex justify-center space-x-2">
           <Button
-            onClick={() => setCCurrentPage(prev => Math.max(prev - 1, 1))}
+            onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
             disabled={currentPage === 1}
-            variant="outline"
+            variant="secondary"
             size="sm"
           >
             Previous
@@ -405,9 +478,9 @@ const ResumeParserPage: React.FC = () => {
             Page {currentPage} of {totalPages}
           </span>
           <Button
-            onClick={() => setCCurrentPage(prev => Math.min(prev + 1, totalPages))}
+            onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
             disabled={currentPage === totalPages}
-            variant="outline"
+            variant="secondary"
             size="sm"
           >
             Next
@@ -421,7 +494,10 @@ const ResumeParserPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h2 className="text-2xl font-bold text-gray-900">Job Openings</h2>
-        <Button className="bg-primary hover:bg-primary-dark">
+        <Button 
+          onClick={() => setShowCreateJobModal(true)}
+          className="bg-primary hover:bg-primary-dark"
+        >
           Create Job
         </Button>
       </div>
@@ -432,7 +508,7 @@ const ResumeParserPage: React.FC = () => {
         </div>
       ) : (
         <div className="grid gap-6">
-          {jobs.map((job) => (
+          {jobs && jobs.length > 0 ? jobs.map((job) => (
             <Card key={job.id} className="p-6">
               <div className="flex justify-between items-start">
                 <div className="flex-1">
@@ -488,11 +564,11 @@ const ResumeParserPage: React.FC = () => {
                 </div>
 
                 <div className="flex flex-col space-y-2 ml-4">
-                  <Button size="sm" variant="outline">
+                  <Button size="sm" variant="secondary">
                     <Eye className="h-4 w-4 mr-1" />
                     View
                   </Button>
-                  <Button size="sm" variant="outline">
+                  <Button size="sm" variant="secondary">
                     <Search className="h-4 w-4 mr-1" />
                     Match
                   </Button>
@@ -513,7 +589,11 @@ const ResumeParserPage: React.FC = () => {
                 </div>
               </div>
             </Card>
-          ))}
+          )) : (
+            <div className="text-center py-8">
+              <p className="text-gray-500">No job openings found</p>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -548,7 +628,7 @@ const ResumeParserPage: React.FC = () => {
               </div>
               <div className="ml-4">
                 <p className="text-sm font-medium text-gray-600">Shortlisted</p>
-                <p className="text-2xl font-bold text-gray-900">{stats.candidatesByStatus.shortlisted}</p>
+                <p className="text-2xl font-bold text-gray-900">{stats.candidatesByStatus?.shortlisted || 0}</p>
               </div>
             </div>
           </Card>
@@ -560,7 +640,7 @@ const ResumeParserPage: React.FC = () => {
               </div>
               <div className="ml-4">
                 <p className="text-sm font-medium text-gray-600">Interviewed</p>
-                <p className="text-2xl font-bold text-gray-900">{stats.candidatesByStatus.interviewed}</p>
+                <p className="text-2xl font-bold text-gray-900">{stats.candidatesByStatus?.interviewed || 0}</p>
               </div>
             </div>
           </Card>
@@ -572,7 +652,7 @@ const ResumeParserPage: React.FC = () => {
               </div>
               <div className="ml-4">
                 <p className="text-sm font-medium text-gray-600">Avg Experience</p>
-                <p className="text-2xl font-bold text-gray-900">{stats.averageExperience.toFixed(1)} yrs</p>
+                <p className="text-2xl font-bold text-gray-900">{stats.averageExperience?.toFixed(1) || '0.0'} yrs</p>
               </div>
             </div>
           </Card>
@@ -580,34 +660,42 @@ const ResumeParserPage: React.FC = () => {
           <Card className="p-6 md:col-span-2">
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Candidate Status Distribution</h3>
             <div className="space-y-3">
-              {Object.entries(stats.candidatesByStatus).map(([status, count]) => (
+              {stats.candidatesByStatus ? Object.entries(stats.candidatesByStatus).map(([status, count]) => (
                 <div key={status} className="flex justify-between items-center">
                   <span className="text-sm text-gray-600 capitalize">{status.replace('_', ' ')}</span>
                   <div className="flex items-center space-x-2">
                     <div className="w-24 bg-gray-200 rounded-full h-2">
                       <div 
                         className="bg-primary h-2 rounded-full" 
-                        style={{ width: `${(count / stats.totalCandidates) * 100}%` }}
+                        style={{ width: `${stats.totalCandidates > 0 ? (count / stats.totalCandidates) * 100 : 0}%` }}
                       ></div>
                     </div>
                     <span className="text-sm font-medium text-gray-900">{count}</span>
                   </div>
                 </div>
-              ))}
+              )) : (
+                <div className="text-center py-4">
+                  <p className="text-gray-500">No status data available</p>
+                </div>
+              )}
             </div>
           </Card>
 
           <Card className="p-6 md:col-span-2">
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Top Skills</h3>
             <div className="flex flex-wrap gap-2">
-              {stats.topSkills.map((skill, index) => (
+              {stats.topSkills && stats.topSkills.length > 0 ? stats.topSkills.map((skill, index) => (
                 <span
                   key={index}
                   className="px-3 py-1 bg-blue-100 text-blue-800 text-sm rounded-full"
                 >
                   {skill}
                 </span>
-              ))}
+              )) : (
+                <div className="text-center py-4">
+                  <p className="text-gray-500">No skills data available</p>
+                </div>
+              )}
             </div>
           </Card>
         </div>
@@ -656,8 +744,225 @@ const ResumeParserPage: React.FC = () => {
         {activeTab === 'jobs' && renderJobsTab()}
         {activeTab === 'analytics' && renderAnalyticsTab()}
       </div>
+
+      {/* Create Job Modal */}
+      <CreateJobModal
+        isOpen={showCreateJobModal}
+        onClose={() => setShowCreateJobModal(false)}
+        onJobCreated={handleJobCreated}
+      />
+
+      {/* Candidate Detail Modal */}
+      {showCandidateModal && selectedCandidate && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 max-w-4xl w-full mx-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-6">
+              <h2 className="text-2xl font-bold text-gray-900">
+                {selectedCandidate.firstName} {selectedCandidate.lastName}
+              </h2>
+              <button
+                onClick={() => setShowCandidateModal(false)}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Basic Information */}
+              <div className="space-y-4">
+                <h3 className="text-lg font-semibold text-gray-900">Basic Information</h3>
+                <div className="space-y-2">
+                  <div className="flex items-center space-x-2">
+                    <Mail className="h-4 w-4 text-gray-400" />
+                    <span className="text-sm text-gray-600">{selectedCandidate.email}</span>
+                  </div>
+                  {selectedCandidate.phone && (
+                    <div className="flex items-center space-x-2">
+                      <Phone className="h-4 w-4 text-gray-400" />
+                      <span className="text-sm text-gray-600">{selectedCandidate.phone}</span>
+                    </div>
+                  )}
+                  {selectedCandidate.linkedinUrl && (
+                    <div className="flex items-center space-x-2">
+                      <ExternalLink className="h-4 w-4 text-gray-400" />
+                      <a 
+                        href={selectedCandidate.linkedinUrl} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="text-sm text-blue-600 hover:text-blue-800"
+                      >
+                        LinkedIn Profile
+                      </a>
+                    </div>
+                  )}
+                  {selectedCandidate.githubUrl && (
+                    <div className="flex items-center space-x-2">
+                      <ExternalLink className="h-4 w-4 text-gray-400" />
+                      <a 
+                        href={selectedCandidate.githubUrl} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="text-sm text-blue-600 hover:text-blue-800"
+                      >
+                        GitHub Profile
+                      </a>
+                    </div>
+                  )}
+                  {selectedCandidate.portfolioUrl && (
+                    <div className="flex items-center space-x-2">
+                      <ExternalLink className="h-4 w-4 text-gray-400" />
+                      <a 
+                        href={selectedCandidate.portfolioUrl} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="text-sm text-blue-600 hover:text-blue-800"
+                      >
+                        Portfolio
+                      </a>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Professional Information */}
+              <div className="space-y-4">
+                <h3 className="text-lg font-semibold text-gray-900">Professional Information</h3>
+                <div className="space-y-2">
+                  {selectedCandidate.totalExperience && (
+                    <div className="flex items-center space-x-2">
+                      <Clock className="h-4 w-4 text-gray-400" />
+                      <span className="text-sm text-gray-600">
+                        {selectedCandidate.totalExperience} years experience
+                      </span>
+                    </div>
+                  )}
+                  {selectedCandidate.expectedSalary && (
+                    <div className="flex items-center space-x-2">
+                      <DollarSign className="h-4 w-4 text-gray-400" />
+                      <span className="text-sm text-gray-600">
+                        Expected: ${selectedCandidate.expectedSalary.toLocaleString()}
+                      </span>
+                    </div>
+                  )}
+                  {selectedCandidate.currentSalary && (
+                    <div className="flex items-center space-x-2">
+                      <DollarSign className="h-4 w-4 text-gray-400" />
+                      <span className="text-sm text-gray-600">
+                        Current: ${selectedCandidate.currentSalary.toLocaleString()}
+                      </span>
+                    </div>
+                  )}
+                  {selectedCandidate.noticePeriod && (
+                    <div className="flex items-center space-x-2">
+                      <Calendar className="h-4 w-4 text-gray-400" />
+                      <span className="text-sm text-gray-600">
+                        Notice Period: {selectedCandidate.noticePeriod}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Skills */}
+            {selectedCandidate.skills && selectedCandidate.skills.length > 0 && (
+              <div className="mt-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-3">Skills</h3>
+                <div className="flex flex-wrap gap-2">
+                  {selectedCandidate.skills.map((skill, index) => (
+                    <span
+                      key={index}
+                      className="px-3 py-1 bg-blue-100 text-blue-800 text-sm rounded-full"
+                    >
+                      {skill.name}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Profile Summary */}
+            {selectedCandidate.profileSummary && (
+              <div className="mt-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-3">Profile Summary</h3>
+                <p className="text-sm text-gray-600 leading-relaxed">
+                  {selectedCandidate.profileSummary}
+                </p>
+              </div>
+            )}
+
+            {/* Actions */}
+            <div className="mt-6 flex justify-between items-center">
+              <div className="flex space-x-3">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    if (!selectedCandidate?.id) {
+                      console.error('Cannot update candidate: ID is undefined');
+                      alert('Error: Candidate ID is missing');
+                      return;
+                    }
+                    handleUpdateCandidateStatus(selectedCandidate.id, 'REVIEWED');
+                  }}
+                >
+                  <Eye className="h-4 w-4 mr-2" />
+                  Mark as Reviewed
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    if (!selectedCandidate?.id) {
+                      console.error('Cannot update candidate: ID is undefined');
+                      alert('Error: Candidate ID is missing');
+                      return;
+                    }
+                    handleUpdateCandidateStatus(selectedCandidate.id, 'SHORTLISTED');
+                  }}
+                >
+                  <Star className="h-4 w-4 mr-2" />
+                  Shortlist
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    if (!selectedCandidate?.id) {
+                      console.error('Cannot start interview: ID is undefined');
+                      alert('Error: Candidate ID is missing');
+                      return;
+                    }
+                    handleStartInterview(selectedCandidate.id);
+                  }}
+                >
+                  <Calendar className="h-4 w-4 mr-2" />
+                  Schedule Interview
+                </Button>
+              </div>
+              <div className="flex space-x-3">
+                {selectedCandidate.linkedinUrl && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => window.open(selectedCandidate.linkedinUrl, '_blank')}
+                  >
+                    <ExternalLink className="h-4 w-4 mr-2" />
+                    LinkedIn
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  onClick={() => setShowCandidateModal(false)}
+                >
+                  Close
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
-export default ResumeParserPage; 
+export default ResumeParserPage;

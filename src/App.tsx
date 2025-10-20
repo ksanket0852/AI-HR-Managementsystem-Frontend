@@ -19,6 +19,7 @@ import PerformancePage from './pages/PerformancePage';
 import ReportsPage from './pages/ReportsPage';
 import ResumeParserPage from './pages/ResumeParserPage';
 import AnalyticsPage from './pages/AnalyticsPage';
+import VoiceRecruitmentTester from './components/VoiceRecruitmentTester';
 import ChatbotWidget from './components/ChatbotWidget';
 
 import { socketService } from './services/socket.service';
@@ -95,6 +96,7 @@ function App() {
           <Route path="/performance" element={<PerformancePage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/resume-parser" element={<ResumeParserPage />} />
+          <Route path="/voice-testing" element={<VoiceRecruitmentTester />} />
           <Route path="/reports" element={<ReportsPage />} />
         </Route>
       </Routes>

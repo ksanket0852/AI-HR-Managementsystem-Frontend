@@ -75,7 +75,15 @@ const PayrollPage: React.FC = () => {
         });
       }
       
-      setPayrollData(payrolls);
+      // Ensure payrolls is an array
+      if (!payrolls) {
+        setPayrollData([]);
+      } else if (Array.isArray(payrolls)) {
+        setPayrollData(payrolls);
+      } else {
+        // if backend returned a single object, wrap it
+        setPayrollData([payrolls as any]);
+      }
     } catch (error) {
       console.error('Error fetching payroll data:', error);
       toast.error('Failed to load payroll data');
@@ -224,7 +232,7 @@ const PayrollPage: React.FC = () => {
             },
             { 
               label: 'Pending Payrolls', 
-              value: payrollData.filter(p => p.status === 'PENDING').length.toString(), 
+              value: (Array.isArray(payrollData) ? payrollData.filter(p => p.status === 'PENDING').length : 0).toString(), 
               change: '-1.2%', 
               color: 'warning' 
             },

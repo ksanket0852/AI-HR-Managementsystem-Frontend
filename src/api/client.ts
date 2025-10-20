@@ -554,20 +554,58 @@ export interface PaginationResponse<T> {
 // Create axios instance
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 10000,
+  // Increase timeout to 30 seconds for heavier analytics/reporting endpoints
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+// Optional: configure retry on timeout errors if axios-retry is installed
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const axiosRetry = require('axios-retry');
+  axiosRetry(apiClient, {
+    retries: 2,
+    retryCondition: (error: any) => {
+      // Retry on timeout or network errors
+      return error.code === 'ECONNABORTED' || axiosRetry.isNetworkOrIdempotentRequestError(error);
+    },
+    retryDelay: (retryCount: number) => {
+      return Math.pow(2, retryCount) * 1000; // exponential backoff: 2s, 4s
+    }
+  });
+} catch (err) {
+  // axios-retry not installed; skip retry setup
+}
 
 // Request interceptor to add auth token
 apiClient.interceptors.request.use(
   (config) => {
     console.log('Making API request to:', config.url, 'with method:', config.method);
     console.log('Request data:', config.data);
+    // If sending FormData, delete Content-Type header so the browser sets the
+    // proper multipart/form-data boundary. This prevents issues where a preset
+    // Content-Type (like application/json) breaks file uploads.
+    try {
+      if (config && config.data && typeof FormData !== 'undefined' && config.data instanceof FormData) {
+        if (config.headers) {
+          // delete possible header keys in different casings
+          delete (config.headers as any)['Content-Type'];
+          delete (config.headers as any)['content-type'];
+        }
+      }
+    } catch (err) {
+      // ignore FormData detection errors in non-browser envs
+    }
+
     const token = useAuthStore.getState().token;
     if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+      if (!config.headers) {
+        // axios's config.headers expects AxiosHeaders; use any-cast to avoid TS error
+        (config as any).headers = {};
+      }
+      (config.headers as any).Authorization = `Bearer ${token}`;
     }
     return config;
   },
@@ -716,38 +754,38 @@ export const attendanceService = {
 export const leaveService = {
   // Leave Types
   getLeaveTypes: async (params?: Record<string, unknown>): Promise<LeaveType[]> => {
-    const response = await apiClient.get('/leave/types', { params });
+  const response = await apiClient.get('/leaves/types', { params });
     return response.data;
   },
   
   getLeaveTypeById: async (id: string): Promise<LeaveType> => {
-    const response = await apiClient.get(`/leave/types/${id}`);
+  const response = await apiClient.get(`/leaves/types/${id}`);
     return response.data;
   },
   
   createLeaveType: async (data: Omit<LeaveType, 'id' | 'isActive'>): Promise<{ leaveType: LeaveType }> => {
-    const response = await apiClient.post('/leave/types', data);
+  const response = await apiClient.post('/leaves/types', data);
     return response.data;
   },
   
   updateLeaveType: async (id: string, data: Partial<LeaveType>): Promise<{ leaveType: LeaveType }> => {
-    const response = await apiClient.put(`/leave/types/${id}`, data);
+  const response = await apiClient.put(`/leaves/types/${id}`, data);
     return response.data;
   },
   
   deleteLeaveType: async (id: string): Promise<{ message: string }> => {
-    const response = await apiClient.delete(`/leave/types/${id}`);
+  const response = await apiClient.delete(`/leaves/types/${id}`);
     return response.data;
   },
   
   // Leave Applications
   getLeaveApplications: async (params?: Record<string, unknown>): Promise<LeaveApplication[]> => {
-    const response = await apiClient.get('/leave/applications', { params });
+  const response = await apiClient.get('/leaves/applications', { params });
     return response.data;
   },
   
   getLeaveApplicationById: async (id: string): Promise<LeaveApplication> => {
-    const response = await apiClient.get(`/leave/applications/${id}`);
+  const response = await apiClient.get(`/leaves/applications/${id}`);
     return response.data;
   },
   
@@ -757,7 +795,7 @@ export const leaveService = {
     endDate: string;
     reason: string;
   }): Promise<{ leave: LeaveApplication }> => {
-    const response = await apiClient.post('/leave/apply', data);
+  const response = await apiClient.post('/leaves/apply', data);
     return response.data;
   },
   
@@ -765,18 +803,18 @@ export const leaveService = {
     id: string,
     data: { status: 'APPROVED' | 'REJECTED'; rejectedReason?: string }
   ): Promise<{ leave: LeaveApplication }> => {
-    const response = await apiClient.put(`/leave/applications/${id}/approve-reject`, data);
+  const response = await apiClient.put(`/leaves/applications/${id}/approve-reject`, data);
     return response.data;
   },
   
   cancelLeaveApplication: async (id: string): Promise<{ leave: LeaveApplication }> => {
-    const response = await apiClient.put(`/leave/applications/${id}/cancel`, {});
+  const response = await apiClient.put(`/leaves/applications/${id}/cancel`, {});
     return response.data;
   },
   
   // Leave Balance
   getLeaveBalance: async (params?: { year?: number }): Promise<LeaveBalance[]> => {
-    const response = await apiClient.get('/leave/balance', { params });
+  const response = await apiClient.get('/leaves/balance', { params });
     return response.data;
   },
   
@@ -787,12 +825,12 @@ export const leaveService = {
     employeeId?: string;
     departmentId?: string;
   }): Promise<CalendarEvent[]> => {
-    const response = await apiClient.get('/leave/calendar', { params });
+  const response = await apiClient.get('/leaves/calendar', { params });
     return response.data;
   },
   
   generateCalendarLink: async (): Promise<{ url: string }> => {
-    const response = await apiClient.get('/leave/calendar/link');
+  const response = await apiClient.get('/leaves/calendar/link');
     return response.data;
   },
 };
@@ -807,7 +845,14 @@ export const payrollService = {
     departmentId?: string;
   }): Promise<Payroll[]> => {
     const response = await apiClient.get('/payroll', { params });
-    return response.data;
+    // backend may return a paginated shape: { payrolls: Payroll[], total, ... }
+    if (response.data && Array.isArray(response.data.payrolls)) {
+      return response.data.payrolls as Payroll[];
+    }
+    // or it may return the raw array
+    if (Array.isArray(response.data)) return response.data as Payroll[];
+    // fallback: empty array
+    return [];
   },
   
   // Get my payroll (for employees)
@@ -816,7 +861,11 @@ export const payrollService = {
     year?: number;
   }): Promise<Payroll[]> => {
     const response = await apiClient.get('/payroll/my', { params });
-    return response.data;
+    // Backend might return a single payroll object or an array.
+    if (!response.data) return [];
+    if (Array.isArray(response.data)) return response.data as Payroll[];
+    // If a single payroll object, wrap it in an array
+    return [response.data as Payroll];
   },
   
   // Get a specific payroll by ID
@@ -1041,12 +1090,16 @@ export const resumeParserService = {
   uploadResume: async (file: File): Promise<{ candidate: Candidate; resume: Resume }> => {
     const formData = new FormData();
     formData.append('resume', file);
-    
-    const response = await apiClient.post('/resume-parser/upload', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    });
+    // Debug: log FormData entries before sending
+    try {
+      console.log('[resume-parser][client] uploadResume formData entries:', [...formData.entries()].map(([k, v]) => [k, v instanceof File ? v.name : v]));
+      console.log('[resume-parser][client] apiClient default headers before request:', apiClient.defaults.headers);
+    } catch (err) {
+      console.error('[resume-parser][client] error logging formData or headers', err);
+    }
+
+    // Do NOT set Content-Type manually. Let interceptor/browser set it and add Authorization via interceptor.
+    const response = await apiClient.post('/resume-parser/upload', formData);
     return response.data;
   },
 
@@ -1066,7 +1119,7 @@ export const resumeParserService = {
 
   getCandidateById: async (id: string): Promise<Candidate> => {
     const response = await apiClient.get(`/resume-parser/candidates/${id}`);
-    return response.data;
+    return response.data.data; // Backend wraps the candidate in a 'data' property
   },
 
   updateCandidate: async (id: string, data: {
@@ -1084,7 +1137,7 @@ export const resumeParserService = {
     githubUrl?: string;
   }): Promise<{ candidate: Candidate }> => {
     const response = await apiClient.put(`/resume-parser/candidates/${id}`, data);
-    return response.data;
+    return { candidate: response.data.data }; // Backend wraps the candidate in a 'data' property
   },
 
   deleteCandidate: async (id: string): Promise<{ message: string }> => {

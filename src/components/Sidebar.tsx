@@ -11,7 +11,8 @@ import {
   LogOut,
   X,
   FileSearch,
-  BarChart3
+  BarChart3,
+  Mic
 } from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
 import clsx from 'clsx';
@@ -30,6 +31,7 @@ const navigationItems = [
   { name: 'Performance', href: '/performance', icon: TrendingUp },
   { name: 'Analytics', href: '/analytics', icon: BarChart3 },
   { name: 'Resume Parser', href: '/resume-parser', icon: FileSearch },
+  { name: 'Voice Testing', href: '/voice-testing', icon: Mic },
   { name: 'Reports', href: '/reports', icon: FileText },
 ];
 

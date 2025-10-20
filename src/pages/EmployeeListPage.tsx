@@ -20,21 +20,30 @@ const EmployeeListPage: React.FC = () => {
     setSearchTerm(e.target.value);
   };
 
-  const getStatusBadge = (status: string) => {
+  const getStatusBadge = (status?: string | null) => {
     const styles = {
       active: 'bg-success/10 text-success',
       inactive: 'bg-warning/10 text-warning',
       terminated: 'bg-danger/10 text-danger',
-    };
-    
+    } as const;
+
+    const normalized = (status || 'active').toString().toLowerCase();
+    const label = normalized.charAt(0).toUpperCase() + normalized.slice(1);
+
     return (
       <span className={clsx(
         'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium',
-        styles[status as keyof typeof styles] || styles.active
+        styles[normalized as keyof typeof styles] || styles.active
       )}>
-        {status.charAt(0).toUpperCase() + status.slice(1)}
+        {label}
       </span>
     );
+  };
+
+  const getDepartmentName = (dept?: string | { name?: string } | null) => {
+    if (!dept) return '';
+    if (typeof dept === 'string') return dept;
+    return (dept as any).name || '';
   };
 
   return (
@@ -156,12 +165,12 @@ const EmployeeListPage: React.FC = () => {
                         <div className="flex items-center">
                           <img
                             className="h-10 w-10 rounded-full"
-                            src={employee.avatar || 'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=150'}
-                            alt={employee.name}
+                            src={(employee as any).avatar || 'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=150'}
+                            alt={`${(employee as any).firstName || ''} ${(employee as any).lastName || ''}`.trim() || employee.email}
                           />
                           <div className="ml-4">
                             <div className="text-sm font-medium text-text-primary">
-                              {employee.name}
+                              {`${(employee as any).firstName || ''} ${(employee as any).lastName || ''}`.trim() || employee.email}
                             </div>
                             <div className="text-sm text-text-secondary">
                               {employee.email}
@@ -170,16 +179,16 @@ const EmployeeListPage: React.FC = () => {
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-text-primary">
-                        {employee.designation}
+                        {(employee as any).position || (employee as any).designation || ''}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-text-primary">
-                        {employee.department}
+                        {getDepartmentName(employee.department as any)}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        {getStatusBadge(employee.status)}
+                        {getStatusBadge((employee as any).status || (employee as any).status === undefined ? employee.status : undefined)}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-text-secondary">
-                        {new Date(employee.joinDate).toLocaleDateString()}
+                        {new Date((employee as any).hireDate || (employee as any).joinDate || Date.now()).toLocaleDateString()}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                         <div className="flex items-center justify-end space-x-2">
@@ -210,23 +219,23 @@ const EmployeeListPage: React.FC = () => {
                   <div className="flex items-center space-x-4">
                     <img
                       className="h-12 w-12 rounded-full flex-shrink-0"
-                      src={employee.avatar || 'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=150'}
-                      alt={employee.name}
+                      src={(employee as any).avatar || 'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=150'}
+                      alt={`${(employee as any).firstName || ''} ${(employee as any).lastName || ''}`.trim() || employee.email}
                     />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">
                         <p className="text-sm font-medium text-text-primary truncate">
-                          {employee.name}
+                          {`${(employee as any).firstName || ''} ${(employee as any).lastName || ''}`.trim() || employee.email}
                         </p>
                         {getStatusBadge(employee.status)}
                       </div>
                       <p className="text-sm text-text-secondary truncate">{employee.email}</p>
                       <div className="mt-1 flex items-center justify-between">
                         <p className="text-xs text-text-secondary">
-                          {employee.designation} • {employee.department}
+                          {(employee as any).position || (employee as any).designation || ''} • {getDepartmentName(employee.department as any)}
                         </p>
                         <p className="text-xs text-text-secondary">
-                          {new Date(employee.joinDate).toLocaleDateString()}
+                          {new Date((employee as any).hireDate || (employee as any).joinDate || Date.now()).toLocaleDateString()}
                         </p>
                       </div>
                     </div>

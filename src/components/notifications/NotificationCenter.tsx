@@ -172,11 +172,16 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({ className = '' 
   // Load initial data
   useEffect(() => {
     loadUnreadCount();
+    // Debounced initial load to avoid multiple rapid calls
+    const timer = setTimeout(() => loadNotifications(1, true), 200);
+    return () => clearTimeout(timer);
   }, []);
 
   // Reload notifications when filter changes
   useEffect(() => {
-    loadNotifications(1, true);
+    // Debounce filter changes to avoid duplicate loads
+    const timer = setTimeout(() => loadNotifications(1, true), 150);
+    return () => clearTimeout(timer);
   }, [filter]);
 
   // Set up real-time notification listener

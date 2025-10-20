@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, MessageCircle, Send } from 'lucide-react';
 import clsx from 'clsx';
 import { useAuthStore } from '../stores/authStore';
-import { io } from 'socket.io-client';
+import { socketService } from '../services/socket.service';
 
 interface Message {
   id: string;
@@ -42,23 +42,12 @@ const ChatbotWidget: React.FC = () => {
   const user = useAuthStore(state => state.user);
   const token = useAuthStore(state => state.token);
 
-  // Initialize socket connection
+  // Listen for chatbot responses from the centralized socket service
   useEffect(() => {
     if (!user) return;
     
-    const socket = io(SOCKET_URL, {
-      auth: {
-        token
-      }
-    });
-    
-    socket.on('connect', () => {
-      console.log('Socket connected');
-      // Join user-specific room
-      socket.emit('join-user', user.id);
-    });
-    
-    socket.on('chatbot-response', (data: ChatbotResponse) => {
+    // Use the centralized socket service instead of creating a new connection
+    const handleChatbotResponse = (data: ChatbotResponse) => {
       console.log('Received chatbot response:', data);
       if (data.message) {
         const botMessage: Message = {
@@ -77,18 +66,14 @@ const ChatbotWidget: React.FC = () => {
           localStorage.setItem('chatSessionId', data.sessionId);
         }
       }
-    });
-    
-    socket.on('disconnect', () => {
-      console.log('Socket disconnected');
-    });
-    
-    socket.on('error', (error: Error) => {
-      console.error('Socket error:', error);
-    });
+    };
+
+    // Subscribe to chatbot responses
+    socketService.onChatbotResponse(handleChatbotResponse);
     
     return () => {
-      socket.disconnect();
+      // Unsubscribe when component unmounts
+      socketService.offChatbotResponse(handleChatbotResponse);
     };
   }, [user, token, sessionId]);
 
@@ -128,6 +113,13 @@ const ChatbotWidget: React.FC = () => {
       });
       
       if (!response.ok) {
+        if (response.status === 404) {
+          // Session not found, clear the stored session ID and start fresh
+          console.log('Chat session not found, starting fresh');
+          localStorage.removeItem('chatSessionId');
+          setSessionId(null);
+          throw new Error('Session not found');
+        }
         throw new Error('Failed to fetch chat history');
       }
       
@@ -154,6 +146,10 @@ const ChatbotWidget: React.FC = () => {
       }
     } catch (error) {
       console.error('Error fetching chat history:', error);
+      // Clear invalid session ID
+      localStorage.removeItem('chatSessionId');
+      setSessionId(null);
+      
       // Add welcome message on error
       const welcomeMessage: Message = {
         id: 'welcome',

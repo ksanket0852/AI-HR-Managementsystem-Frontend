@@ -1,6 +1,4 @@
-import axios from 'axios';
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+import { apiClient } from './client';
 
 export interface Notification {
   id: string;
@@ -53,14 +51,6 @@ export interface EmergencyAlert {
 }
 
 class NotificationService {
-  private getAuthHeaders() {
-    const token = localStorage.getItem('token');
-    return {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    };
-  }
-
   // Get user notifications with pagination and filtering
   async getNotifications(params?: {
     page?: number;
@@ -69,94 +59,75 @@ class NotificationService {
     type?: string;
   }): Promise<PaginatedNotifications> {
     const queryParams = new URLSearchParams();
-    
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.limit) queryParams.append('limit', params.limit.toString());
     if (params?.unreadOnly) queryParams.append('unreadOnly', params.unreadOnly.toString());
     if (params?.type) queryParams.append('type', params.type);
 
-    const response = await axios.get(
-      `${API_BASE_URL}/api/notifications?${queryParams.toString()}`,
-      { headers: this.getAuthHeaders() }
-    );
+    const url = `/notifications?${queryParams.toString()}`;
 
-    return response.data;
+    // Retry on 429 with exponential backoff
+    const maxRetries = 3;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        const response = await apiClient.get(url);
+        return response.data;
+      } catch (err: any) {
+        const status = err?.response?.status;
+        if (status === 429 && attempt < maxRetries) {
+          const delay = Math.pow(2, attempt) * 500; // 500ms, 1s, 2s, ...
+          await new Promise(res => setTimeout(res, delay));
+          continue;
+        }
+        throw err;
+      }
+    }
+    // Should not reach here; throw generic error
+    throw new Error('Failed to fetch notifications');
   }
 
   // Get unread notifications count
   async getUnreadCount(): Promise<{ count: number }> {
-    const response = await axios.get(
-      `${API_BASE_URL}/api/notifications/unread-count`,
-      { headers: this.getAuthHeaders() }
-    );
-
+    const response = await apiClient.get(`/notifications/unread-count`);
     return response.data;
   }
 
   // Mark notification as read
   async markAsRead(notificationId: string): Promise<{ message: string; notification: Notification }> {
-    const response = await axios.patch(
-      `${API_BASE_URL}/api/notifications/${notificationId}/read`,
-      {},
-      { headers: this.getAuthHeaders() }
-    );
-
+    const response = await apiClient.patch(`/notifications/${notificationId}/read`, {});
     return response.data;
   }
 
   // Mark all notifications as read
   async markAllAsRead(): Promise<{ message: string; updatedCount: number }> {
-    const response = await axios.patch(
-      `${API_BASE_URL}/api/notifications/mark-all-read`,
-      {},
-      { headers: this.getAuthHeaders() }
-    );
-
+    const response = await apiClient.patch(`/notifications/mark-all-read`, {});
     return response.data;
   }
 
   // Delete notification
   async deleteNotification(notificationId: string): Promise<{ message: string }> {
-    const response = await axios.delete(
-      `${API_BASE_URL}/api/notifications/${notificationId}`,
-      { headers: this.getAuthHeaders() }
-    );
-
+    const response = await apiClient.delete(`/notifications/${notificationId}`);
     return response.data;
   }
 
   // Create system announcement (Admin/HR only)
   async createSystemAnnouncement(announcement: SystemAnnouncement): Promise<{ message: string; announcement: SystemAnnouncement & { createdBy: string; createdAt: Date } }> {
-    const response = await axios.post(
-      `${API_BASE_URL}/api/notifications/system-announcement`,
-      announcement,
-      { headers: this.getAuthHeaders() }
-    );
-
+    const response = await apiClient.post(`/notifications/system-announcement`, announcement);
     return response.data;
   }
 
   // Send emergency alert (Admin only)
   async sendEmergencyAlert(alert: EmergencyAlert): Promise<{ message: string; alert: EmergencyAlert & { createdBy: string; createdAt: Date } }> {
-    const response = await axios.post(
-      `${API_BASE_URL}/api/notifications/emergency-alert`,
-      alert,
-      { headers: this.getAuthHeaders() }
-    );
-
+    const response = await apiClient.post(`/notifications/emergency-alert`, alert);
     return response.data;
   }
 
   // Get notification statistics (for admins)
   async getNotificationStats(): Promise<NotificationStats> {
-    const response = await axios.get(
-      `${API_BASE_URL}/api/notifications/stats`,
-      { headers: this.getAuthHeaders() }
-    );
-
+    const response = await apiClient.get(`/notifications/stats`);
     return response.data;
   }
 }
 
 export const notificationService = new NotificationService();
-export default notificationService; 
+export default notificationService;

@@ -33,10 +33,16 @@ export const useAuthStore = create<AuthState>()(
       login: async (email: string, password: string) => {
         set({ isLoading: true });
         try {
-          // Use the API client instead of mock data
           const response = await authService.login(email, password);
+
+          // Cast role to match our union type
+          const user: User = {
+            ...response.user,
+            role: response.user.role as 'admin' | 'manager' | 'employee',
+          };
+
           set({ 
-            user: response.user, 
+            user, 
             token: response.token, 
             isLoading: false,
             isAuthenticated: true 
@@ -53,20 +59,22 @@ export const useAuthStore = create<AuthState>()(
 
       register: async (userData) => {
         set({ isLoading: true });
-        console.log('Register function called with data:', userData);
         try {
-          // Use the API client instead of mock data
-          console.log('Making API request to:', '/auth/register');
           const response = await authService.register(userData);
-          console.log('Registration successful, response:', response);
+
+          // Cast role here as well
+          const user: User = {
+            ...response.user,
+            role: response.user.role as 'admin' | 'manager' | 'employee',
+          };
+
           set({ 
-            user: response.user, 
+            user, 
             token: response.token, 
             isLoading: false,
             isAuthenticated: true 
           });
         } catch (error) {
-          console.error('Registration failed with error:', error);
           set({ isLoading: false });
           throw error;
         }
@@ -76,9 +84,8 @@ export const useAuthStore = create<AuthState>()(
         try {
           const response = await authService.refreshToken();
           set({ token: response.token });
-          return response.token;
+          // Do not return anything to match Promise<void>
         } catch (error) {
-          // If refresh token fails, log the user out
           get().logout();
           throw error;
         }
