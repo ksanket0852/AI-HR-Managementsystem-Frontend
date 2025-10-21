@@ -555,7 +555,7 @@ export interface PaginationResponse<T> {
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   // Increase timeout to 30 seconds for heavier analytics/reporting endpoints
-  timeout: 30000,
+  timeout: 120000,
   headers: {
     'Content-Type': 'application/json',
   },
